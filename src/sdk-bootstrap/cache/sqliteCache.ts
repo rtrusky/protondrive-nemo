@@ -14,11 +14,19 @@ export class SQLiteCache implements ProtonDriveCache<string> {
 
     constructor(cacheFile: string) {
         this.db = new Database(cacheFile);
-        this.db.pragma('journal_mode = WAL');
-        this.db.pragma('synchronous = NORMAL');
-        this.db.pragma(`busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}`);
-        this.db.exec('CREATE TABLE IF NOT EXISTS entities (key TEXT PRIMARY KEY, value TEXT)');
-        this.db.exec('CREATE TABLE IF NOT EXISTS entities_labels (label TEXT, key TEXT, UNIQUE (label, key))');
+        try {
+            // The busy timeout must come first: switching to WAL needs a lock, and without
+            // the timeout a lock held by another process (or a WAL it is recovering)
+            // fails at once with SQLITE_BUSY / SQLITE_BUSY_RECOVERY instead of waiting.
+            this.db.pragma(`busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}`);
+            this.db.pragma('journal_mode = WAL');
+            this.db.pragma('synchronous = NORMAL');
+            this.db.exec('CREATE TABLE IF NOT EXISTS entities (key TEXT PRIMARY KEY, value TEXT)');
+            this.db.exec('CREATE TABLE IF NOT EXISTS entities_labels (label TEXT, key TEXT, UNIQUE (label, key))');
+        } catch (error) {
+            this.db.close();
+            throw error;
+        }
     }
 
     async clear() {
